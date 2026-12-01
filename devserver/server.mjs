@@ -469,6 +469,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/discard') {
       return send(res, 200, await ops.discardFiles(body.path, body.files || [], !!body.untracked))
     }
+    if (url.pathname === '/api/discard-all') {
+      return send(res, 200, await ops.discardAll(body.path, !!body.untracked))
+    }
     if (url.pathname === '/api/commit-changes') {
       return send(
         res,

@@ -367,6 +367,39 @@ export async function discardFiles(repo, files, untracked) {
   return { ok: true, snapshot: snap }
 }
 
+/** 撤销全部未提交的改动（暂存 + 工作区），可选删除未跟踪文件 */
+export async function discardAll(repo, untracked) {
+  const git = makeGit(repo)
+  const snap = await createSnapshot(repo, 'discard-all')
+  let merging = true
+  try {
+    await git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'])
+  } catch {
+    merging = false
+  }
+  if (merging) await git(['merge', '--abort'])
+  for (const name of ['rebase-merge', 'rebase-apply']) {
+    let p = ''
+    try {
+      p = (await git(['rev-parse', '--git-path', name])).trim()
+    } catch {
+      p = ''
+    }
+    if (p && fs.existsSync(path.resolve(repo, p))) {
+      throw new Error('正在变基中，请先在变基面板中止后再撤销全部改动')
+    }
+  }
+  let hasHead = true
+  try {
+    await git(['rev-parse', '--verify', 'HEAD'])
+  } catch {
+    hasHead = false
+  }
+  if (hasHead) await git(['reset', '--hard', '-q'])
+  if (untracked) await git(['clean', '-fd'])
+  return { ok: true, snapshot: snap }
+}
+
 export async function commitChanges(repo, message, amend, addAll) {
   const git = makeGit(repo)
   if (!message || !message.trim()) throw new Error('提交信息不能为空')

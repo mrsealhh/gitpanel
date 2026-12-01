@@ -126,6 +126,10 @@ fn dispatch(cmd: &str, p: Value) -> Result<Value> {
             let snapshot = repo.discard(&arr(&p, "files"), b(&p, "untracked"))?;
             json!({ "ok": true, "snapshot": snapshot })
         }
+        "discard-all" => {
+            let snapshot = repo.discard_all(b(&p, "untracked"))?;
+            json!({ "ok": true, "snapshot": snapshot })
+        }
         "commit-changes" => {
             let oid = repo.commit_changes(&s(&p, "message"), b(&p, "amend"), b(&p, "addAll"))?;
             json!({ "ok": true, "oid": oid, "short": oid.chars().take(7).collect::<String>(), "output": "" })

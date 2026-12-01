@@ -155,6 +155,9 @@ export const api = {
   discard(path: string, files: string[], untracked = false): Promise<{ ok: boolean }> {
     return post<{ ok: boolean }>('/api/discard', { path, files, untracked })
   },
+  discardAll(path: string, untracked = false): Promise<{ ok: boolean; snapshot?: string }> {
+    return post<{ ok: boolean; snapshot?: string }>('/api/discard-all', { path, untracked })
+  },
   commitChanges(
     path: string,
     message: string,

@@ -13,6 +13,14 @@ const settings = useSettingsStore()
 type Zone = 'staged' | 'unstaged' | 'untracked'
 const selected = ref<Set<string>>(new Set())
 const selKey = (zone: Zone, path: string) => `${zone}:${path}`
+/** Shift 区间选择的锚点：最近一次 Ctrl / Shift 点击的行 */
+const anchor = ref<{ zone: Zone; index: number } | null>(null)
+
+function listOf(zone: Zone): StatusFile[] {
+  const s = repo.status
+  if (!s) return []
+  return zone === 'staged' ? s.staged : zone === 'unstaged' ? s.unstaged : s.untracked
+}
 
 function isSelected(zone: Zone, path: string) {
   return selected.value.has(selKey(zone, path))
@@ -26,11 +34,30 @@ function toggleSelect(zone: Zone, path: string) {
   selected.value = next
 }
 
-/** Ctrl / Cmd 点击多选；普通点击仍然是打开 diff */
+/** Shift 点击：从锚点到当前行整段加入选择（同区；跨区时从当前行重新开始） */
+function selectRange(zone: Zone, f: StatusFile) {
+  const list = listOf(zone)
+  const idx = list.findIndex((x) => x.path === f.path)
+  if (idx < 0) return
+  const from = anchor.value && anchor.value.zone === zone ? anchor.value.index : idx
+  const [lo, hi] = from <= idx ? [from, idx] : [idx, from]
+  const next = new Set(selected.value)
+  for (let i = lo; i <= hi; i += 1) next.add(selKey(zone, list[i].path))
+  selected.value = next
+  if (!anchor.value || anchor.value.zone !== zone) anchor.value = { zone, index: idx }
+}
+
+/** Ctrl / Cmd 点击多选；Shift 点击选区间；普通点击仍然是打开 diff */
 function onRowClick(e: MouseEvent, zone: Zone, f: StatusFile, staged = false) {
+  if (e.shiftKey) {
+    e.preventDefault()
+    selectRange(zone, f)
+    return
+  }
   if (e.ctrlKey || e.metaKey) {
     e.preventDefault()
     toggleSelect(zone, f.path)
+    anchor.value = { zone, index: listOf(zone).findIndex((x) => x.path === f.path) }
     return
   }
   open(f, staged)
@@ -42,6 +69,7 @@ function picked(zone: Zone, list: StatusFile[]) {
 
 function clearSelection() {
   selected.value = new Set()
+  anchor.value = null
 }
 
 const selectedCount = computed(() => selected.value.size)
@@ -66,6 +94,29 @@ async function batch(zone: Zone, action: 'stage' | 'unstage' | 'discard' | 'dele
 
 const st = computed(() => repo.status)
 const hasStaged = computed(() => (st.value?.staged.length ?? 0) > 0)
+
+/** 批量撤销所有未提交的改动（先打快照；未跟踪文件单独确认） */
+async function discardAll() {
+  const s = repo.status
+  if (!s) return
+  const untracked = s.untracked.length
+  const tracked = s.staged.length + s.unstaged.length
+  if (!tracked && !untracked) return
+  if (settings.confirmDangerous) {
+    const ok = window.confirm(
+      `撤销全部未提交的改动？\n\n已暂存 ${s.staged.length} · 未暂存 ${s.unstaged.length} · 未跟踪 ${untracked}\n（会先自动打安全网快照）`,
+    )
+    if (!ok) return
+  }
+  let includeUntracked = false
+  if (untracked) {
+    includeUntracked = window.confirm(
+      `是否同时删除 ${untracked} 个未跟踪文件？\n「取消」只撤销已跟踪文件的改动`,
+    )
+  }
+  await repo.discardAll(includeUntracked)
+  clearSelection()
+}
 
 const total = computed(() => {
   const s = st.value
@@ -127,7 +178,16 @@ function rowStyle(zone: Zone, path: string) {
         已选 {{ selectedCount }}
         <button class="ml-1 underline" @click="clearSelection">取消选择</button>
       </span>
-      <IconButton class="ml-auto" compact name="refresh" title="刷新工作区" :size="13" @click="repo.refreshStatus()" />
+      <button
+        v-if="total"
+        class="btn ml-auto shrink-0 px-2 py-0 text-[10px]"
+        :style="{ color: '#f87171' }"
+        title="撤销所有未提交的改动（先自动打安全网快照）"
+        @click="discardAll"
+      >
+        撤销全部
+      </button>
+      <IconButton :class="total ? '' : 'ml-auto'" compact name="refresh" title="刷新工作区" :size="13" @click="repo.refreshStatus()" />
     </div>
 
     <!-- 待推送 / 待拉取：直接在这里推拉 -->
@@ -293,7 +353,7 @@ function rowStyle(zone: Zone, path: string) {
           />
           提交后推送
         </label>
-        <span class="text-[10px] t3">Ctrl 点击可多选文件</span>
+        <span class="text-[10px] t3">Ctrl 点击多选 · Shift 点击选区间</span>
         <button
           class="btn btn-primary ml-auto px-3 py-1 text-[12px]"
           :disabled="!repo.commitMessage.trim() || (!hasStaged && !repo.amend)"

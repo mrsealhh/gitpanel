@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch, computed } from 'vue'
-import { MergeView } from '@codemirror/merge'
+import { MergeView, unifiedMergeView } from '@codemirror/merge'
 import { EditorView, lineNumbers } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
 import { syntaxHighlighting } from '@codemirror/language'
@@ -30,6 +30,7 @@ const settings = useSettingsStore()
 const host = ref<HTMLElement | null>(null)
 const ignoreWhitespace = ref(false)
 let view: MergeView | null = null
+let single: EditorView | null = null
 let seq = 0
 /** 两侧滚动同步的清理函数（重建/关闭时调用） */
 let removeScrollSync: (() => void) | null = null
@@ -119,7 +120,30 @@ function destroy() {
   removeScrollSync = null
   view?.destroy()
   view = null
+  single?.destroy()
+  single = null
   if (host.value) host.value.innerHTML = ''
+}
+
+/** 单栏（同一文件从上往下看改动）的自动续读 */
+function attachUnifiedScroll(v: EditorView) {
+  autoStreamArmed = true
+  const el = v.scrollDOM
+  const onScroll = (e: Event) => {
+    if (!e.isTrusted) return
+    if (!props.diff?.hasMore || props.loading || !autoStreamArmed) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 420) {
+      autoStreamArmed = false
+      emit('load-more')
+    }
+  }
+  el.addEventListener('scroll', onScroll, { passive: true })
+  removeScrollSync = () => el.removeEventListener('scroll', onScroll)
+}
+
+function toggleDiffMode() {
+  settings.diffMode = settings.diffMode === 'side' ? 'unified' : 'side'
+  settings.save()
 }
 
 /**
@@ -201,15 +225,36 @@ async function build() {
     const cut = indents.length ? Math.min(...indents) : 0
     return lines.map((l) => (l.trim() ? l.slice(cut).replace(/[ \t]+$/, '') : '')).join('\n')
   }
-  view = new MergeView({
-    a: { doc: normalize(props.diff.oldText), extensions: ext },
-    b: { doc: normalize(props.diff.newText), extensions: ext },
-    parent: host.value,
-    collapseUnchanged: { margin: 3, minSize: 5 },
-    highlightChanges: true,
-    gutter: true,
-  })
-  attachScrollSync(view)
+  const oldDoc = normalize(props.diff.oldText)
+  const newDoc = normalize(props.diff.newText)
+
+  if (settings.diffMode === 'unified') {
+    single = new EditorView({
+      doc: newDoc,
+      extensions: [
+        ...ext,
+        unifiedMergeView({
+          original: oldDoc,
+          highlightChanges: true,
+          gutter: true,
+          mergeControls: false,
+          collapseUnchanged: { margin: 3, minSize: 5 },
+        }),
+      ],
+      parent: host.value,
+    })
+    attachUnifiedScroll(single)
+  } else {
+    view = new MergeView({
+      a: { doc: oldDoc, extensions: ext },
+      b: { doc: newDoc, extensions: ext },
+      parent: host.value,
+      collapseUnchanged: { margin: 3, minSize: 5 },
+      highlightChanges: true,
+      gutter: true,
+    })
+    attachScrollSync(view)
+  }
   if (prevScrollTop > 0) {
     requestAnimationFrame(() => {
       host.value?.querySelectorAll('.cm-scroller').forEach((el) => {
@@ -219,7 +264,7 @@ async function build() {
   }
 }
 
-watch(() => [props.diff, props.file, settings.theme, ignoreWhitespace.value], build, { deep: false })
+watch(() => [props.diff, props.file, settings.theme, settings.diffMode, ignoreWhitespace.value], build, { deep: false })
 onMounted(build)
 onBeforeUnmount(() => {
   seq++
@@ -250,6 +295,14 @@ onBeforeUnmount(() => {
         @click="emit('load-more')"
       >
         {{ loading ? '加载中…' : settings.diffMaxLines ? `继续加载 ${settings.diffMaxLines} 行` : '加载全部' }}
+      </button>
+      <button
+        class="btn shrink-0 whitespace-nowrap"
+        :style="settings.diffMode === 'unified' ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : {}"
+        :title="settings.diffMode === 'side' ? '当前：并排（左右两份）。点击切换为单栏，同一文件从上往下看改动' : '当前：单栏（同一文件上下看改动）。点击切换为左右并排'"
+        @click="toggleDiffMode"
+      >
+        {{ settings.diffMode === 'side' ? '并排' : '单栏' }}
       </button>
       <button
         class="btn shrink-0 whitespace-nowrap"
@@ -346,5 +399,24 @@ onBeforeUnmount(() => {
 }
 .cm-mergeGutter {
   background: var(--panel-2);
+}
+/* 单栏（unified）模式：插入行用绿色、被删除的整块用红色，和并排视图保持一致 */
+.cm-editor.cm-merge-b .cm-changedLine {
+  background: var(--diff-insert) !important;
+  box-shadow: inset 3px 0 0 var(--diff-insert-border);
+}
+.cm-editor.cm-merge-b .cm-changedText {
+  background: var(--diff-insert-strong) !important;
+}
+.cm-deletedChunk {
+  background: var(--diff-delete) !important;
+  box-shadow: inset 3px 0 0 var(--diff-delete-border);
+}
+.cm-deletedChunk .cm-deletedText {
+  background: var(--diff-delete-strong) !important;
+  border-radius: 2px;
+}
+.cm-deletedLineGutter {
+  background: var(--diff-delete-strong) !important;
 }
 </style>

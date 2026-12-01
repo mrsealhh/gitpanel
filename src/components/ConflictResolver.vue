@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRepoStore } from '../stores/repo'
+import { useSettingsStore } from '../stores/settings'
 
 const repo = useRepoStore()
+const settings = useSettingsStore()
+
+function setMode(mode: 'side' | 'unified') {
+  settings.diffMode = mode
+  settings.save()
+}
 
 type Choice = 'ours' | 'theirs' | 'both' | 'none'
 const choices = ref<Record<number, Choice>>({})
@@ -65,6 +72,24 @@ function previewLines(t: string | undefined, max = 8) {
       <span class="text-[11px] font-semibold" style="color: #fb923c">冲突</span>
       <span class="truncate font-mono text-[12px] t1">{{ repo.conflictFile }}</span>
       <span class="shrink-0 text-[11px] t3">{{ conflicts.length }} 处冲突</span>
+      <span class="ml-3 flex shrink-0 items-center gap-1">
+        <button
+          class="btn px-2 py-0.5 text-[11px]"
+          :style="settings.diffMode === 'side' ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : {}"
+          title="并排：我方 / 对方左右对照"
+          @click="setMode('side')"
+        >
+          并排
+        </button>
+        <button
+          class="btn px-2 py-0.5 text-[11px]"
+          :style="settings.diffMode === 'unified' ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : {}"
+          title="单栏：同一文件从上往下看双方改动"
+          @click="setMode('unified')"
+        >
+          单栏
+        </button>
+      </span>
       <button class="btn ml-auto" @click="repo.resolveSide('ours')">整文件采用我方</button>
       <button class="btn" @click="repo.resolveSide('theirs')">整文件采用对方</button>
       <button class="btn" @click="repo.closeConflict()">关闭</button>
@@ -114,7 +139,10 @@ function previewLines(t: string | undefined, max = 8) {
               </div>
             </div>
 
-            <div class="grid grid-cols-2 divide-x" :style="{ borderColor: 'var(--border)' }">
+            <div
+              :class="settings.diffMode === 'side' ? 'grid grid-cols-2 divide-x' : 'flex flex-col divide-y'"
+              :style="{ borderColor: 'var(--border)' }"
+            >
               <div
                 class="p-2"
                 :style="choices[i] === 'ours' || choices[i] === 'both' ? { background: 'var(--diff-insert)' } : {}"

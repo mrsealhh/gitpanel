@@ -63,6 +63,8 @@ interface Persisted {
   diffMaxLines: number
   /** 大文件阈值（KB）：超过就提示「已按性能优先分段加载」 */
   diffLargeKB: number
+  /** Diff / 冲突视图布局：side 并排，unified 单栏（同一文件从上到下看改动） */
+  diffMode: 'side' | 'unified'
   /** 安全网自动清理旧快照：默认关闭，开启后删除超过保留天数的快照 */
   snapshotAutoPrune: boolean
   /** 安全网快照保留天数（默认 30 天） */
@@ -100,6 +102,7 @@ function load(): Persisted {
     showRight: true,
     diffMaxLines: 3000,
     diffLargeKB: 512,
+    diffMode: 'side',
     snapshotAutoPrune: false,
     snapshotRetentionDays: 30,
     logAutoPrune: false,
@@ -168,6 +171,7 @@ export const useSettingsStore = defineStore('settings', {
         showRight,
         diffMaxLines,
         diffLargeKB,
+        diffMode,
         snapshotAutoPrune,
         snapshotRetentionDays,
         logAutoPrune,
@@ -197,6 +201,7 @@ export const useSettingsStore = defineStore('settings', {
           showRight,
           diffMaxLines,
           diffLargeKB,
+          diffMode,
           snapshotAutoPrune,
           snapshotRetentionDays,
           logAutoPrune,
@@ -227,6 +232,7 @@ export const useSettingsStore = defineStore('settings', {
       this.showRight = true
       this.diffMaxLines = 3000
       this.diffLargeKB = 512
+      this.diffMode = 'side'
       this.snapshotAutoPrune = false
       this.snapshotRetentionDays = 30
       this.logAutoPrune = false

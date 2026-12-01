@@ -566,6 +566,32 @@ impl Repo {
         Ok(snap)
     }
 
+    /// 撤销所有未提交的改动（暂存 + 工作区），可选删除未跟踪文件
+    pub fn discard_all(&self, untracked: bool) -> Result<String> {
+        let snap = self.create_snapshot("discard-all")?.unwrap_or_default();
+        // 合并中：直接中止，避免留下半截状态
+        if git_allow_fail(self.path(), &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some() {
+            git(self.path(), &["merge", "--abort"])?;
+        }
+        // 变基进行中：交给变基面板处理，避免把 rebase 状态弄坏
+        let in_rebase = ["rebase-merge", "rebase-apply"].iter().any(|name| {
+            git_allow_fail(self.path(), &["rev-parse", "--git-path", name])
+                .map(|p| self.path().join(p.trim()).exists())
+                .unwrap_or(false)
+        });
+        if in_rebase {
+            bail!("正在变基中，请先在变基面板中止后再撤销全部改动");
+        }
+        let has_head = git_allow_fail(self.path(), &["rev-parse", "--verify", "HEAD"]).is_some();
+        if has_head {
+            git(self.path(), &["reset", "--hard", "-q"])?;
+        }
+        if untracked {
+            git(self.path(), &["clean", "-fd"])?;
+        }
+        Ok(snap)
+    }
+
     pub fn commit_changes(&self, message: &str, amend: bool, add_all: bool) -> Result<String> {
         if message.trim().is_empty() {
             bail!("提交信息不能为空");

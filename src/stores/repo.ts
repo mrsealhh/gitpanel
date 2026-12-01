@@ -1060,6 +1060,19 @@ export const useRepoStore = defineStore('repo', {
       }
     },
 
+    /** 撤销全部未提交的改动（先打快照；可选删除未跟踪文件） */
+    async discardAll(includeUntracked = false) {
+      if (!this.path) return
+      try {
+        await api.discardAll(this.path, includeUntracked)
+        this.notify('ok', includeUntracked ? '已撤销全部改动（含未跟踪文件）' : '已撤销全部改动（已跟踪文件）')
+        await this.refreshStatus()
+        await this.reload()
+      } catch (e) {
+        this.notify('err', String((e as Error).message || e))
+      }
+    },
+
     async commitChanges() {
       if (!this.path) return
       if (!this.commitMessage.trim()) {
