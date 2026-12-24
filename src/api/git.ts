@@ -180,6 +180,13 @@ export const api = {
   pushBranch(path: string, branch: string, force = false): Promise<SyncResult> {
     return post<SyncResult>('/api/push-branch', { path, branch, force })
   },
+  pullBranch(
+    path: string,
+    branch: string,
+    strategy: 'merge' | 'rebase' | 'ff-only' = 'merge',
+  ): Promise<SyncResult> {
+    return post<SyncResult>('/api/pull-branch', { path, branch, strategy })
+  },
 
   /* ── 安全网 ── */
   snapshots(path: string): Promise<{ snapshots: Snapshot[] }> {

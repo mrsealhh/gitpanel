@@ -146,6 +146,11 @@ fn dispatch(cmd: &str, p: Value) -> Result<Value> {
             "ok": true,
             "output": repo.push_branch(&s(&p, "branch"), b(&p, "force"))?
         }),
+        "pull-branch" => {
+            let snapshot = repo.create_snapshot("before-pull")?;
+            let output = repo.pull_branch(&s(&p, "branch"), &s(&p, "strategy"))?;
+            json!({ "ok": true, "output": output, "snapshot": snapshot })
+        }
 
         "snapshots" => json!({ "snapshots": repo.list_snapshots()? }),
         "restore-snapshot" => {

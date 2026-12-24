@@ -150,6 +150,15 @@ async function discardOne(f: StatusFile, untracked = false) {
   await repo.discard([f], untracked)
 }
 
+/** 未跟踪文件 / 文件夹：加入 .gitignore 后从列表消失 */
+async function ignoreOne(f: StatusFile) {
+  await repo.ignoreFile(f.path)
+}
+
+function isDirPath(path: string) {
+  return path.endsWith('/') || path.endsWith('\\')
+}
+
 function open(f: StatusFile, staged: boolean) {
   if (f.status === 'U' || st.value?.conflicted.some((c) => c.path === f.path)) {
     emit('conflict', f.path)
@@ -323,8 +332,16 @@ function rowStyle(zone: Zone, path: string) {
           >
             <span class="w-3 shrink-0 font-mono text-[10px]" style="color: var(--badge-head-fg)">U</span>
             <span class="min-w-0 flex-1 truncate font-mono t2">{{ f.path }}</span>
+            <IconButton
+              compact
+              class="opacity-60 hover:opacity-100"
+              name="eye-off"
+              :title="isDirPath(f.path) ? '忽略这个文件夹（加入 .gitignore）' : '忽略这个文件（加入 .gitignore）'"
+              :size="12"
+              @click.stop="ignoreOne(f)"
+            />
             <IconButton compact class="opacity-60 hover:opacity-100" name="plus" title="暂存这个文件" :size="12" @click.stop="repo.stage([f])" />
-            <IconButton compact class="opacity-60 hover:opacity-100" name="trash" title="删除这个未跟踪文件" danger :size="12" @click.stop="discardOne(f, true)" />
+            <IconButton compact class="opacity-60 hover:opacity-100" name="trash" :title="isDirPath(f.path) ? '删除这个未跟踪文件夹' : '删除这个未跟踪文件'" danger :size="12" @click.stop="discardOne(f, true)" />
           </div>
         </section>
       </template>

@@ -1155,6 +1155,25 @@ export const useRepoStore = defineStore('repo', {
       }
     },
 
+    /** 快速拉取指定分支（不需要先切过去；其它分支只做快进更新） */
+    async pullBranch(name: string, strategy?: 'merge' | 'rebase' | 'ff-only') {
+      if (!this.path) return
+      this.syncing = 'pull'
+      this.syncOutput = ''
+      try {
+        const r = await api.pullBranch(this.path, name, strategy ?? useSettingsStore().pullStrategy)
+        this.syncOutput = r.output || '(无输出)'
+        this.notify('ok', r.output || `已拉取 ${name}`)
+        this.info = await api.openRepo(this.path)
+        await Promise.all([this.loadBranchStatus(), this.refreshStatus()])
+        await this.reload()
+      } catch (e) {
+        this.notify('err', String((e as Error).message || e))
+      } finally {
+        this.syncing = ''
+      }
+    },
+
     /** 推送指定分支到同名远端分支（自动建立跟踪，不需要先切过去） */
     async pushBranch(name: string, force = false) {
       if (!this.path) return

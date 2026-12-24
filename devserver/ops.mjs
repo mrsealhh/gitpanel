@@ -434,6 +434,76 @@ export async function pullRepo(repo, strategy = 'merge') {
   return { ok: true, output: out.trim(), snapshot: snap }
 }
 
+/** 拉取指定本地分支（无需先切换）；其它分支只做快进更新 */
+export async function pullBranch(repo, branch, strategy = 'merge') {
+  assertRef(branch, '分支名')
+  const git = makeGit(repo)
+  try {
+    await git(['rev-parse', '--verify', `refs/heads/${branch}`])
+  } catch {
+    throw new Error(`本地分支不存在：${branch}`)
+  }
+  const head = (await git(['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
+  if (head === branch) {
+    const snap = await createSnapshot(repo, 'before-pull')
+    const args = ['pull', '--autostash']
+    if (strategy === 'rebase') args.push('--rebase')
+    else if (strategy === 'ff-only') args.push('--ff-only')
+    else args.push('--no-rebase')
+    const out = await git(args, { timeout: SYNC_TIMEOUT })
+    return { ok: true, output: out.trim(), snapshot: snap }
+  }
+  let worktrees = ''
+  try {
+    worktrees = await git(['worktree', 'list', '--porcelain'])
+  } catch {
+    worktrees = ''
+  }
+  for (const line of worktrees.split(/\r?\n/)) {
+    const m = line.trim().match(/^branch refs\/heads\/(.+)$/)
+    if (m && m[1] === branch) {
+      throw new Error(`分支 ${branch} 正在其他工作树中使用，请到对应工作树中拉取`)
+    }
+  }
+  let upstream = ''
+  try {
+    upstream = (await git(['rev-parse', '--abbrev-ref', `${branch}@{upstream}`])).trim()
+  } catch {
+    upstream = ''
+  }
+  if (!upstream) throw new Error(`分支 ${branch} 还没有关联上游远端，请先推送一次或手动设置上游`)
+  const remote = upstream.split('/')[0] || 'origin'
+  await git(['fetch', '--prune', remote], { timeout: SYNC_TIMEOUT })
+  const localOid = (await git(['rev-parse', `refs/heads/${branch}`])).trim()
+  const upstreamOid = (await git(['rev-parse', upstream])).trim()
+  if (localOid === upstreamOid) {
+    return { ok: true, output: `${branch} 已是最新`, snapshot: null }
+  }
+  let canFF = true
+  try {
+    await git(['merge-base', '--is-ancestor', localOid, upstreamOid])
+  } catch {
+    canFF = false
+  }
+  if (!canFF) {
+    throw new Error(`分支 ${branch} 与上游 ${upstream} 已分叉，无法直接快进；请切换到该分支后再拉取合并/变基`)
+  }
+  await git(['update-ref', `refs/heads/${branch}`, upstreamOid, localOid])
+  let count = ''
+  try {
+    count = (await git(['rev-list', '--count', `${localOid}..${upstreamOid}`])).trim()
+  } catch {
+    count = ''
+  }
+  return {
+    ok: true,
+    output: count
+      ? `${branch} 已快进更新 ${count} 个提交（来自 ${upstream}）`
+      : `${branch} 已快进更新到 ${upstream}`,
+    snapshot: null,
+  }
+}
+
 export async function pushRepo(repo, force) {
   const git = makeGit(repo)
   const branch = (await git(['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
@@ -1800,8 +1870,26 @@ export async function compareFile(repo, a, b, file, win = {}) {
 }
 
 export async function ignoreFile(repo, file) {
-  const rel = String(file || '').replace(/\\/g, '/')
-  if (!rel.trim()) throw new Error('缺少文件路径')
+  const raw = String(file || '').replace(/\\/g, '/')
+  const trimmed = raw.trim().replace(/^\/+|\/+$/g, '')
+  if (!trimmed) throw new Error('缺少文件路径')
+  const rel = trimmed.replace(/^(\.\/)+/, '')
+  let isDir = raw.endsWith('/')
+  if (!isDir) {
+    try {
+      isDir = fs.statSync(path.join(repo, rel)).isDirectory()
+    } catch {
+      isDir = false
+    }
+  }
+  let escaped = ''
+  for (let i = 0; i < rel.length; i += 1) {
+    const ch = rel[i]
+    if (ch === '*' || ch === '?' || ch === '[' || ch === ']' || ch === '\\') escaped += `\\${ch}`
+    else if ((ch === '#' || ch === '!') && i === 0) escaped += `\\${ch}`
+    else escaped += ch
+  }
+  const entry = isDir ? `/${escaped}/` : `/${escaped}`
   const gi = path.join(repo, '.gitignore')
   let content = ''
   try {
@@ -1809,8 +1897,7 @@ export async function ignoreFile(repo, file) {
   } catch {
     content = ''
   }
-  const entry = `/${rel}`
-  if (content.split('\n').some((l) => l.trim() === entry)) return { ok: true, entry }
+  if (content.split(/\r?\n/).some((l) => l.trim() === entry)) return { ok: true, entry }
   if (content && !content.endsWith('\n')) content += '\n'
   content += entry + '\n'
   fs.writeFileSync(gi, content, 'utf8')

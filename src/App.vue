@@ -626,6 +626,7 @@ function onRefContext({ ref, x, y }: { ref: RepoRef; x: number; y: number }) {
           { id: 'divider', label: '', divider: true },
           { id: 'fetch', label: '抓取所有远端（fetch）' },
           { id: 'pull', label: '拉取当前分支（pull）' },
+          ...(ref.name !== repo.info?.branch ? [{ id: 'pull-branch', label: '拉取此分支（无需切换，快进更新）' }] : []),
           { id: 'push', label: '推送当前分支（push）' },
           { id: 'push-branch', label: '推送此分支到远端（自动建立跟踪）' },
           { id: 'divider3', label: '', divider: true },
@@ -666,6 +667,7 @@ function onRefContext({ ref, x, y }: { ref: RepoRef; x: number; y: number }) {
       else if (id === 'rebase-onto') await repo.openRebase(ref.name)
       else if (id === 'fetch') await repo.sync('fetch')
       else if (id === 'pull') await repo.sync('pull')
+      else if (id === 'pull-branch') await repo.pullBranch(ref.name)
       else if (id === 'push') await repo.sync('push')
       else if (id === 'copy-name') {
         const ok = await copyText(ref.name)
@@ -741,6 +743,8 @@ function onFileContext({ file, x, y, isDir = false }: { file: string; x: number;
         { id: 'reveal', label: '在资源管理器中打开' },
         { id: 'copy-abs', label: '复制目录路径' },
         { id: 'copy-rel', label: '复制相对路径' },
+        { id: 'divider', label: '', divider: true },
+        { id: 'ignore', label: '忽略此文件夹（加入 .gitignore）' },
       ]
     : [
         { id: 'diff', label: '查看并排 Diff' },
@@ -1213,6 +1217,7 @@ onBeforeUnmount(() => {
           @manage-remotes="showRemotes = true"
           @refresh-branches="repo.refreshBranches()"
           @push-branch="repo.pushBranch($event)"
+          @pull-branch="repo.pullBranch($event)"
         />
         <StashPanel v-else-if="leftTab === 'stashes'" class="min-h-0 flex-1" @create="openCreateStash" />
         <WorktreePanel

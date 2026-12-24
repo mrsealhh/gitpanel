@@ -986,6 +986,73 @@ impl Repo {
         Ok(git(self.path(), &args)?.trim().to_string())
     }
 
+    /// 拉取指定本地分支，不需要先切过去：
+    /// - 当前分支：执行常规 pull（遵循合并策略）
+    /// - 其它分支：fetch 上游后快进更新本地分支引用；已分叉时提示先切换
+    pub fn pull_branch(&self, branch: &str, strategy: &str) -> Result<String> {
+        if !crate::actions::valid_ref(branch) {
+            bail!("非法的分支名");
+        }
+        if git_allow_fail(
+            self.path(),
+            &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+        )
+        .is_none()
+        {
+            bail!("本地分支不存在：{branch}");
+        }
+        let head = git(self.path(), &["rev-parse", "--abbrev-ref", "HEAD"])?
+            .trim()
+            .to_string();
+        if head == branch {
+            return self.pull(strategy);
+        }
+        let worktrees = git_allow_fail(self.path(), &["worktree", "list", "--porcelain"]).unwrap_or_default();
+        for line in worktrees.lines() {
+            if let Some(used) = line.trim().strip_prefix("branch refs/heads/") {
+                if used == branch {
+                    bail!("分支 {branch} 正在其他工作树中使用，请到对应工作树中拉取");
+                }
+            }
+        }
+        let Some(upstream) = git_allow_fail(
+            self.path(),
+            &["rev-parse", "--abbrev-ref", &format!("{branch}@{{upstream}}")],
+        )
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        else {
+            bail!("分支 {branch} 还没有关联上游远端，请先推送一次或手动设置上游");
+        };
+        let remote = upstream.split('/').next().unwrap_or("origin");
+        git(self.path(), &["fetch", "--prune", remote])?;
+        let local_oid = git(self.path(), &["rev-parse", &format!("refs/heads/{branch}")])?
+            .trim()
+            .to_string();
+        let upstream_oid = git(self.path(), &["rev-parse", &upstream])?.trim().to_string();
+        if local_oid == upstream_oid {
+            return Ok(format!("{branch} 已是最新"));
+        }
+        if git_allow_fail(self.path(), &["merge-base", "--is-ancestor", &local_oid, &upstream_oid]).is_none() {
+            bail!("分支 {branch} 与上游 {upstream} 已分叉，无法直接快进；请切换到该分支后再拉取合并/变基");
+        }
+        git(
+            self.path(),
+            &["update-ref", &format!("refs/heads/{branch}"), &upstream_oid, &local_oid],
+        )?;
+        let count = git_allow_fail(
+            self.path(),
+            &["rev-list", "--count", &format!("{local_oid}..{upstream_oid}")],
+        )
+        .unwrap_or_default();
+        let count = count.trim();
+        if count.is_empty() {
+            Ok(format!("{branch} 已快进更新到 {upstream}"))
+        } else {
+            Ok(format!("{branch} 已快进更新 {count} 个提交（来自 {upstream}）"))
+        }
+    }
+
     /// 推送：分支还没有上游时自动 `--set-upstream` 到 origin（或第一个远端），
     /// 避免「no upstream branch」这种新手常见报错。
     pub fn push(&self, force: bool) -> Result<String> {
@@ -1067,15 +1134,36 @@ impl Repo {
         }
     }
 
-    /// 把文件加入 .gitignore（忽略单个文件）
+    /// 把文件或文件夹加入 .gitignore
     pub fn ignore_file(&self, file: &str) -> Result<String> {
-        let rel = file.replace('\\', "/");
-        if rel.trim().is_empty() {
+        let raw = file.replace('\\', "/");
+        let trimmed = raw.trim().trim_matches('/');
+        if trimmed.is_empty() {
             bail!("缺少文件路径");
+        }
+        let rel = trimmed.trim_start_matches("./");
+        let is_dir = raw.ends_with('/') || self.path().join(rel).is_dir();
+        let mut escaped = String::with_capacity(rel.len() + 2);
+        for (i, ch) in rel.chars().enumerate() {
+            match ch {
+                '*' | '?' | '[' | ']' | '\\' => {
+                    escaped.push('\\');
+                    escaped.push(ch);
+                }
+                '#' | '!' if i == 0 => {
+                    escaped.push('\\');
+                    escaped.push(ch);
+                }
+                _ => escaped.push(ch),
+            }
         }
         let gi = self.path().join(".gitignore");
         let mut content = fs::read_to_string(&gi).unwrap_or_default();
-        let entry = format!("/{rel}");
+        let entry = if is_dir {
+            format!("/{escaped}/")
+        } else {
+            format!("/{escaped}")
+        };
         if content.lines().any(|l| l.trim() == entry) {
             return Ok(entry);
         }

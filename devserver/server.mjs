@@ -485,6 +485,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/push-branch') {
       return send(res, 200, await ops.pushBranch(body.path, body.branch, !!body.force))
     }
+    if (url.pathname === '/api/pull-branch') {
+      return send(res, 200, await ops.pullBranch(body.path, body.branch, body.strategy))
+    }
     if (url.pathname === '/api/snapshots') return send(res, 200, await ops.listSnapshots(body.path))
     if (url.pathname === '/api/delete-snapshot') {
       return send(res, 200, await ops.deleteSnapshot(body.path, body.ref))

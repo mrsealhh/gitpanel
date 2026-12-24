@@ -20,6 +20,7 @@ const emit = defineEmits<{
   (e: 'sync', kind: 'fetch' | 'pull' | 'push'): void
   (e: 'refresh-branches'): void
   (e: 'push-branch', name: string): void
+  (e: 'pull-branch', name: string): void
   (e: 'compare', name: string): void
   (e: 'checkout', name: string): void
   (e: 'delete-remote', name: string): void
@@ -259,20 +260,31 @@ function rowStyle(depth: number, selected: boolean, isRef: boolean) {
           >
             ↑{{ statusMap[row.node.ref?.name ?? ''].ahead }}
           </span>
-          <span
+          <button
             v-if="statusMap[row.node.ref?.name ?? '']?.behind"
-            class="shrink-0 text-[10px]"
+            class="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[10px] hover:underline"
             :style="{ color: 'var(--badge-head-fg)' }"
-            :title="`落后上游 ${statusMap[row.node.ref?.name ?? ''].behind} 个提交`"
+            :title="`落后上游 ${statusMap[row.node.ref?.name ?? ''].behind} 个提交，点击快速拉取 ${row.node.ref?.name}`"
+            :disabled="!!repo.syncing"
+            @click.stop="emit('pull-branch', row.node.ref!.name)"
           >
             ↓{{ statusMap[row.node.ref?.name ?? ''].behind }}
-          </span>
+          </button>
 
           <span v-if="row.node.ref?.name === branch" class="ml-auto shrink-0 rounded px-1 text-[9px]"
             :style="{ background: 'var(--accent-weak)', color: 'var(--accent)' }">
             当前
           </span>
           <span v-else-if="row.node.ref" class="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100">
+            <IconButton
+              compact
+              name="pull"
+              :title="`快速拉取 ${row.node.ref!.name}（无需切换分支）`"
+              :size="12"
+              :active="!!statusMap[row.node.ref!.name]?.behind"
+              :disabled="!!repo.syncing"
+              @click.stop="emit('pull-branch', row.node.ref!.name)"
+            />
             <IconButton
               compact
               name="push"
